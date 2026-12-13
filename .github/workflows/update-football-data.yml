@@ -31,6 +31,7 @@ jobs:
         env:
           FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
           PITCH_API_KEY: ${{ secrets.PITCH_API_KEY }}
+
         run: |
           python <<'PYTHON'
           import json
@@ -46,86 +47,45 @@ jobs:
           from difflib import SequenceMatcher
           from pathlib import Path
 
-          FOOTBALL_API = (
-              "https://api.football-data.org/v4"
-          )
+          FOOTBALL_API = "https://api.football-data.org/v4"
+          PITCH_API = "https://api.pitchapi.dev/v1"
 
-          PITCH_API = (
-              "https://api.pitchapi.dev/v1"
-          )
+          FOOTBALL_TOKEN = os.environ["FOOTBALL_DATA_TOKEN"]
+          PITCH_TOKEN = os.environ["PITCH_API_KEY"]
 
-          FOOTBALL_TOKEN = os.environ[
-              "FOOTBALL_DATA_TOKEN"
-          ]
+          COMPETITIONS = ["PD", "PL", "SA", "FL1"]
 
-          PITCH_TOKEN = os.environ[
-              "PITCH_API_KEY"
-          ]
+          RECENT_MATCH_LIMIT = 20
+          NEXT_MATCH_LIMIT = 20
 
-          COMPETITIONS = [
-              "PD",
-              "PL",
-              "SA",
-              "FL1",
-          ]
-
-          OUTPUT = Path(
-              "public/data/index.json"
-          )
-
-          OUTPUT.parent.mkdir(
-              parents=True,
-              exist_ok=True,
-          )
+          OUTPUT = Path("public/data/index.json")
+          OUTPUT.parent.mkdir(parents=True, exist_ok=True)
 
           previous_data = {}
 
           if OUTPUT.exists():
               try:
-                  with OUTPUT.open(
-                      "r",
-                      encoding="utf-8",
-                  ) as file:
-                      previous_data = json.load(
-                          file
-                      )
-
+                  with OUTPUT.open("r", encoding="utf-8") as file:
+                      previous_data = json.load(file)
               except Exception as error:
-                  print(
-                      "Could not read previous data:",
-                      error,
-                  )
+                  print("Could not read previous data:", error)
 
-          previous_match_details = (
-              previous_data.get(
-                  "matchDetails",
-                  {},
-              )
+          previous_match_details = previous_data.get(
+              "matchDetails", {}
           )
 
-          previous_pitch_events = (
-              previous_data.get(
-                  "pitchEvents",
-                  {},
-              )
+          previous_pitch_events = previous_data.get(
+              "pitchEvents", {}
           )
 
           def normalize_text(value):
-              value = str(
-                  value or ""
-              )
-
-              value = unicodedata.normalize(
-                  "NFD",
-                  value,
-              )
+              value = str(value or "")
+              value = unicodedata.normalize("NFD", value)
 
               value = "".join(
                   character
                   for character in value
-                  if unicodedata.category(
-                      character
-                  ) != "Mn"
+                  if unicodedata.category(character) != "Mn"
               )
 
               value = value.lower()
@@ -133,176 +93,84 @@ jobs:
               replacements = {
                   "&": " and ",
                   "utd": "united",
-                  "man utd": (
-                      "manchester united"
-                  ),
-                  "man city": (
-                      "manchester city"
-                  ),
-                  "inter milan": (
-                      "internazionale"
-                  ),
-                  "inter": (
-                      "internazionale"
-                  ),
+                  "man utd": "manchester united",
+                  "man city": "manchester city",
+                  "inter milan": "internazionale",
+                  "inter": "internazionale",
                   "ac milan": "milan",
-                  "psg": (
-                      "paris saint germain"
-                  ),
-                  "atleti": (
-                      "atletico madrid"
-                  ),
-                  "athletic club": (
-                      "athletic bilbao"
-                  ),
-                  "real betis balompie": (
-                      "real betis"
-                  ),
-                  "rcd espanyol": (
-                      "espanyol"
-                  ),
-                  "deportivo alaves": (
-                      "alaves"
-                  ),
-                  "rc celta": (
-                      "celta vigo"
-                  ),
-                  "hellas verona": (
-                      "verona"
-                  ),
-                  "olympique lyonnais": (
-                      "lyon"
-                  ),
-                  "olympique de marseille": (
-                      "marseille"
-                  ),
+                  "psg": "paris saint germain",
+                  "atleti": "atletico madrid",
+                  "athletic club": "athletic bilbao",
+                  "real betis balompie": "real betis",
+                  "rcd espanyol": "espanyol",
+                  "deportivo alaves": "alaves",
+                  "rc celta": "celta vigo",
+                  "hellas verona": "verona",
+                  "olympique lyonnais": "lyon",
+                  "olympique de marseille": "marseille",
               }
 
-              for old, new in (
-                  replacements.items()
-              ):
-                  value = value.replace(
-                      old,
-                      new,
-                  )
+              for old, new in replacements.items():
+                  value = value.replace(old, new)
 
               value = re.sub(
-                  r"\b("
-                  r"fc|cf|ac|sc|afc|"
-                  r"football club|"
-                  r"calcio|club de futbol"
-                  r")\b",
+                  r"\b(fc|cf|ac|sc|afc|football club|calcio|club de futbol)\b",
                   " ",
                   value,
               )
 
-              value = re.sub(
-                  r"[^a-z0-9]+",
-                  " ",
-                  value,
-              )
+              value = re.sub(r"[^a-z0-9]+", " ", value)
 
-              return re.sub(
-                  r"\s+",
-                  " ",
-                  value,
-              ).strip()
+              return re.sub(r"\s+", " ", value).strip()
 
           def similarity(first, second):
-              first_normalized = (
-                  normalize_text(first)
-              )
+              first = normalize_text(first)
+              second = normalize_text(second)
 
-              second_normalized = (
-                  normalize_text(second)
-              )
-
-              if (
-                  not first_normalized
-                  or not second_normalized
-              ):
+              if not first or not second:
                   return 0
 
-              if (
-                  first_normalized
-                  == second_normalized
-              ):
+              if first == second:
                   return 1
 
-              if (
-                  first_normalized
-                  in second_normalized
-                  or second_normalized
-                  in first_normalized
-              ):
+              if first in second or second in first:
                   return 0.93
 
               return SequenceMatcher(
-                  None,
-                  first_normalized,
-                  second_normalized,
+                  None, first, second
               ).ratio()
 
           def football_get(path):
-              url = (
-                  f"{FOOTBALL_API}{path}"
-              )
+              url = f"{FOOTBALL_API}{path}"
 
-              print(
-                  f"football-data.org: {url}"
-              )
+              print(f"football-data.org: {url}")
 
-              request = (
-                  urllib.request.Request(
-                      url,
-                      headers={
-                          "X-Auth-Token": (
-                              FOOTBALL_TOKEN
-                          ),
-                          "Accept": (
-                              "application/json"
-                          ),
-                          "User-Agent": (
-                              "FootballGitHubApp/"
-                              "3.0"
-                          ),
-                      },
-                  )
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "X-Auth-Token": FOOTBALL_TOKEN,
+                      "Accept": "application/json",
+                      "User-Agent": "FootballGitHubApp/4.0",
+                  },
               )
 
               last_error = None
 
-              for attempt in range(
-                  1,
-                  4,
-              ):
+              for attempt in range(1, 4):
                   try:
                       with urllib.request.urlopen(
-                          request,
-                          timeout=60,
+                          request, timeout=60
                       ) as response:
                           result = json.loads(
-                              response
-                              .read()
-                              .decode(
-                                  "utf-8"
-                              )
+                              response.read().decode("utf-8")
                           )
 
-                      # El plan gratuito permite
-                      # aproximadamente 10 llamadas
-                      # por minuto.
                       time.sleep(7)
-
                       return result
 
                   except urllib.error.HTTPError as error:
                       last_error = error
-
-                      print(
-                          "football-data.org "
-                          f"HTTP {error.code}"
-                      )
+                      print(f"football-data.org HTTP {error.code}")
 
                       if error.code == 429:
                           time.sleep(65)
@@ -316,79 +184,52 @@ jobs:
                           time.sleep(15)
 
               raise RuntimeError(
-                  "football-data.org "
-                  f"failed: {last_error}"
+                  f"football-data.org failed: {last_error}"
               )
 
           def pitch_get(path):
-              url = (
-                  f"{PITCH_API}{path}"
-              )
+              url = f"{PITCH_API}{path}"
 
-              print(
-                  f"PitchAPI: {url}"
-              )
+              print(f"PitchAPI: {url}")
 
-              request = (
-                  urllib.request.Request(
-                      url,
-                      headers={
-                          "X-API-KEY": (
-                              PITCH_TOKEN
-                          ),
-                          "Accept": (
-                              "application/json"
-                          ),
-                          "User-Agent": (
-                              "FootballGitHubApp/"
-                              "3.0"
-                          ),
-                      },
-                  )
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "X-API-KEY": PITCH_TOKEN,
+                      "Accept": "application/json",
+                      "User-Agent": "FootballGitHubApp/4.0",
+                  },
               )
 
               last_error = None
 
-              for attempt in range(
-                  1,
-                  4,
-              ):
+              for attempt in range(1, 4):
                   try:
                       with urllib.request.urlopen(
-                          request,
-                          timeout=60,
+                          request, timeout=60
                       ) as response:
                           result = json.loads(
-                              response
-                              .read()
-                              .decode(
-                                  "utf-8"
-                              )
+                              response.read().decode("utf-8")
                           )
 
                       time.sleep(0.5)
-
                       return result
 
                   except urllib.error.HTTPError as error:
                       last_error = error
-
-                      print(
-                          "PitchAPI "
-                          f"HTTP {error.code}"
-                      )
+                      print(f"PitchAPI HTTP {error.code}")
 
                       if error.code == 429:
-                          retry_after = int(
-                              error.headers.get(
-                                  "Retry-After",
-                                  "10",
+                          try:
+                              retry_after = int(
+                                  error.headers.get(
+                                      "Retry-After", "10"
+                                  )
                               )
-                          )
+                          except ValueError:
+                              retry_after = 10
 
-                          time.sleep(
-                              retry_after
-                          )
+                          time.sleep(max(1, retry_after))
 
                       elif attempt < 3:
                           time.sleep(5)
@@ -400,150 +241,77 @@ jobs:
                           time.sleep(5)
 
               raise RuntimeError(
-                  f"PitchAPI failed: "
-                  f"{last_error}"
+                  f"PitchAPI failed: {last_error}"
               )
 
-          def matchday_summary(matches):
-              summary = {}
-
-              for match in matches:
-                  matchday = match.get(
-                      "matchday"
-                  )
-
-                  if matchday is None:
-                      continue
-
-                  summary.setdefault(
-                      matchday,
-                      {
-                          "total": 0,
-                          "finished": 0,
-                          "started": 0,
-                          "scheduled": 0,
-                      },
-                  )
-
-                  item = summary[
-                      matchday
-                  ]
-
-                  status = match.get(
-                      "status"
-                  )
-
-                  item["total"] += 1
-
-                  if status == "FINISHED":
-                      item["finished"] += 1
-
-                  if status in [
-                      "FINISHED",
-                      "IN_PLAY",
-                      "PAUSED",
-                  ]:
-                      item["started"] += 1
-
-                  if status in [
-                      "SCHEDULED",
-                      "TIMED",
-                  ]:
-                      item["scheduled"] += 1
-
-              return summary
-
-          def find_last_matchday(matches):
-              finished_matchdays = [
-                  match.get("matchday")
+          def select_recent_matches(matches):
+              finished = [
+                  match
                   for match in matches
-                  if (
-                      match.get("status") == "FINISHED"
-                      and match.get("matchday") is not None
-                  )
+                  if match.get("status") == "FINISHED"
+                  and match.get("utcDate")
               ]
 
-              return (
-                  max(finished_matchdays)
-                  if finished_matchdays
-                  else None
+              finished.sort(
+                  key=lambda match: match["utcDate"],
+                  reverse=True,
               )
 
-          def find_next_matchday(
-              matches,
-              last_matchday,
-          ):
-              pending_by_matchday = {}
+              return finished[:RECENT_MATCH_LIMIT]
 
-              for match in matches:
-                  matchday = match.get("matchday")
-                  status = match.get("status")
+          def select_next_matches(matches):
+              now = datetime.now(timezone.utc).isoformat()
 
-                  if (
-                      matchday is None
-                      or status not in [
-                          "SCHEDULED",
-                          "TIMED",
-                      ]
-                  ):
-                      continue
+              pending = [
+                  match
+                  for match in matches
+                  if match.get("status") in [
+                      "SCHEDULED",
+                      "TIMED",
+                  ]
+                  and match.get("utcDate")
+                  and match["utcDate"] >= now
+              ]
 
-                  pending_by_matchday.setdefault(
-                      matchday,
-                      0,
-                  )
-                  pending_by_matchday[matchday] += 1
+              pending.sort(
+                  key=lambda match: match["utcDate"]
+              )
 
-              if not pending_by_matchday:
+              return pending[:NEXT_MATCH_LIMIT]
+
+          def select_live_matches(matches):
+              return [
+                  match
+                  for match in matches
+                  if match.get("status") in [
+                      "IN_PLAY",
+                      "PAUSED",
+                      "LIVE",
+                  ]
+              ]
+
+          def get_matchday(match):
+              if not match:
                   return None
 
-              if (
-                  last_matchday is not None
-                  and last_matchday in pending_by_matchday
-              ):
-                  return last_matchday
-
-              future_matchdays = sorted(
-                  matchday
-                  for matchday in pending_by_matchday
-                  if (
-                      last_matchday is None
-                      or matchday > last_matchday
-                  )
-              )
-
-              if future_matchdays:
-                  return future_matchdays[0]
-
-              return min(pending_by_matchday)
+              return match.get("matchday")
 
           def get_pitch_matches_for_date(
-              date_string,
-              pitch_date_cache,
+              date_string, cache
           ):
-              if (
-                  date_string
-                  in pitch_date_cache
-              ):
-                  return (
-                      pitch_date_cache[
-                          date_string
-                      ]
-                  )
+              if date_string in cache:
+                  return cache[date_string]
 
               response = pitch_get(
                   f"/date/{date_string}"
               )
 
               matches = (
-                  response
-                  .get("data", {})
+                  response.get("data", {})
                   .get("matches", [])
               )
 
-              pitch_date_cache[
-                  date_string
-              ] = matches
+              cache[date_string] = matches
 
               print(
                   f"PitchAPI {date_string}: "
@@ -553,204 +321,138 @@ jobs:
               return matches
 
           def pitch_match_score(
-              football_match,
-              pitch_match,
+              football_match, pitch_match
           ):
               football_home = (
-                  football_match
-                  .get(
-                      "homeTeam",
-                      {},
-                  )
+                  football_match.get("homeTeam", {})
                   .get("name", "")
               )
 
               football_away = (
-                  football_match
-                  .get(
-                      "awayTeam",
-                      {},
-                  )
+                  football_match.get("awayTeam", {})
                   .get("name", "")
               )
 
               pitch_home = (
-                  pitch_match
-                  .get(
-                      "home_team",
-                      {},
-                  )
+                  pitch_match.get("home_team", {})
                   .get("name", "")
               )
 
               pitch_away = (
-                  pitch_match
-                  .get(
-                      "away_team",
-                      {},
-                  )
+                  pitch_match.get("away_team", {})
                   .get("name", "")
               )
 
               home_score = similarity(
-                  football_home,
-                  pitch_home,
+                  football_home, pitch_home
               )
 
               away_score = similarity(
-                  football_away,
-                  pitch_away,
+                  football_away, pitch_away
               )
 
               name_score = (
-                  home_score
-                  + away_score
+                  home_score + away_score
               ) / 2
 
-              football_date = (
-                  football_match
-                  .get("utcDate", "")[
-                      :10
-                  ]
-              )
+              football_date = football_match.get(
+                  "utcDate", ""
+              )[:10]
 
-              pitch_date = (
-                  pitch_match
-                  .get("time_utc", "")[
-                      :10
-                  ]
-              )
+              pitch_date = pitch_match.get(
+                  "time_utc", ""
+              )[:10]
 
-              if (
-                  football_date
-                  != pitch_date
-              ):
+              if football_date != pitch_date:
                   return 0
 
-              football_home_goals = (
-                  football_match
-                  .get("score", {})
+              football_goals = (
+                  football_match.get("score", {})
                   .get("fullTime", {})
-                  .get("home")
               )
 
-              football_away_goals = (
-                  football_match
-                  .get("score", {})
-                  .get("fullTime", {})
-                  .get("away")
+              football_home_goals = football_goals.get(
+                  "home"
               )
 
-              pitch_home_goals = (
-                  pitch_match.get(
-                      "score_home"
-                  )
+              football_away_goals = football_goals.get(
+                  "away"
               )
 
-              pitch_away_goals = (
-                  pitch_match.get(
-                      "score_away"
-                  )
+              pitch_home_goals = pitch_match.get(
+                  "score_home"
+              )
+
+              pitch_away_goals = pitch_match.get(
+                  "score_away"
               )
 
               score_bonus = 0
 
-              if (
-                  football_home_goals
-                  is not None
-                  and football_away_goals
-                  is not None
-                  and pitch_home_goals
-                  is not None
-                  and pitch_away_goals
-                  is not None
+              if all(
+                  value is not None
+                  for value in [
+                      football_home_goals,
+                      football_away_goals,
+                      pitch_home_goals,
+                      pitch_away_goals,
+                  ]
               ):
-                  if (
-                      int(
-                          football_home_goals
-                      )
-                      == int(
-                          pitch_home_goals
-                      )
-                      and int(
-                          football_away_goals
-                      )
-                      == int(
-                          pitch_away_goals
-                      )
-                  ):
-                      score_bonus = 0.25
-                  else:
-                      score_bonus = -0.25
+                  try:
+                      if (
+                          int(football_home_goals)
+                          == int(pitch_home_goals)
+                          and int(football_away_goals)
+                          == int(pitch_away_goals)
+                      ):
+                          score_bonus = 0.25
+                      else:
+                          score_bonus = -0.25
+                  except (ValueError, TypeError):
+                      pass
 
-              return (
-                  name_score
-                  + score_bonus
-              )
+              return name_score + score_bonus
 
           def find_pitch_match(
-              football_match,
-              pitch_matches,
+              football_match, pitch_matches
           ):
               candidates = []
 
-              for pitch_match in (
-                  pitch_matches
-              ):
+              for pitch_match in pitch_matches:
                   score = pitch_match_score(
-                      football_match,
-                      pitch_match,
+                      football_match, pitch_match
                   )
 
                   candidates.append(
-                      (
-                          score,
-                          pitch_match,
-                      )
+                      (score, pitch_match)
                   )
 
               candidates.sort(
-                  key=lambda item:
-                      item[0],
+                  key=lambda item: item[0],
                   reverse=True,
               )
 
               if not candidates:
                   return None, 0
 
-              best_score, best_match = (
-                  candidates[0]
-              )
+              best_score, best_match = candidates[0]
 
-              # Con marcador coincidente suele
-              # superar 0,80. Sin marcador se
-              # exige similitud suficiente en
-              # ambos equipos.
               if best_score < 0.68:
                   return None, best_score
 
-              return (
-                  best_match,
-                  best_score,
-              )
+              return best_match, best_score
 
           result = {
               "updatedAt": datetime.now(
                   timezone.utc
               ).isoformat(),
               "source": {
-                  "fixtures": (
-                      "football-data.org"
-                  ),
+                  "fixtures": "football-data.org",
                   "events": "PitchAPI",
               },
               "competitions": {},
-              "matchDetails": (
-                  previous_match_details
-              ),
-              "pitchEvents": (
-                  previous_pitch_events
-              ),
+              "matchDetails": previous_match_details,
+              "pitchEvents": previous_pitch_events,
           }
 
           relevant_matches = []
@@ -758,238 +460,156 @@ jobs:
 
           for code in COMPETITIONS:
               print("")
-              print(
-                  "========================"
-              )
-              print(
-                  f"DOWNLOADING {code}"
-              )
-              print(
-                  "========================"
-              )
+              print("========================")
+              print(f"DOWNLOADING {code}")
+              print("========================")
 
               competition = football_get(
                   f"/competitions/{code}"
               )
 
               matches_data = football_get(
-                  f"/competitions/{code}"
-                  "/matches"
+                  f"/competitions/{code}/matches"
               )
 
               standings = football_get(
-                  f"/competitions/{code}"
-                  "/standings"
+                  f"/competitions/{code}/standings"
               )
 
               scorers = football_get(
-                  f"/competitions/{code}"
-                  "/scorers?limit=100"
+                  f"/competitions/{code}/scorers?limit=100"
               )
 
-              all_matches = (
-                  matches_data.get(
-                      "matches",
-                      [],
-                  )
+              all_matches = matches_data.get(
+                  "matches", []
               )
 
-              current_matchday = (
-                  competition
-                  .get(
-                      "currentSeason",
-                      {},
-                  )
-                  .get(
-                      "currentMatchday"
-                  )
+              last_matches = select_recent_matches(
+                  all_matches
               )
 
-              last_matchday = (
-                  find_last_matchday(
-                      all_matches
-                  )
+              next_matches = select_next_matches(
+                  all_matches
               )
 
-              next_matchday = (
-                  find_next_matchday(
-                      all_matches,
-                      last_matchday,
-                  )
+              live_matches = select_live_matches(
+                  all_matches
               )
 
-              last_matches = [
-                  match
-                  for match in all_matches
-                  if (
-                      match.get(
-                          "matchday"
-                      )
-                      == last_matchday
-                      and match.get(
-                          "status"
-                      )
-                      == "FINISHED"
-                  )
-              ]
-
-              live_matches = [
-                  match
-                  for match in all_matches
-                  if match.get(
-                      "status"
-                  )
-                  in [
-                      "IN_PLAY",
-                      "PAUSED",
-                  ]
-              ]
-
-              next_matches = [
-                  match
-                  for match in all_matches
-                  if (
-                      match.get(
-                          "matchday"
-                      )
-                      == next_matchday
-                      and match.get(
-                          "status"
-                      )
-                      in [
-                          "SCHEDULED",
-                          "TIMED",
-                      ]
-                  )
-              ]
-
-              selected_by_id = {}
-
-              for match in (
-                  last_matches
-                  + live_matches
-                  + next_matches
-              ):
-                  selected_by_id[
-                      str(match["id"])
-                  ] = match
-
-              selected_matches = list(
-                  selected_by_id.values()
+              last_matchday = get_matchday(
+                  last_matches[0]
+                  if last_matches
+                  else None
               )
 
-              selected_matches.sort(
-                  key=lambda match:
-                      match.get(
-                          "utcDate",
-                          "",
-                      )
+              next_matchday = get_matchday(
+                  next_matches[0]
+                  if next_matches
+                  else None
               )
 
-              result[
-                  "competitions"
-              ][code] = {
-                  "competition": (
-                      competition
+              # Guardar todos los partidos permite
+              # consultar diferentes jornadas.
+              all_matches_sorted = sorted(
+                  all_matches,
+                  key=lambda match: match.get(
+                      "utcDate", ""
                   ),
+              )
+
+              result["competitions"][code] = {
+                  "competition": competition,
                   "matches": {
                       **matches_data,
-                      "matches": (
-                          selected_matches
-                      ),
+                      "matches": all_matches_sorted,
                   },
-                  "lastMatchday": (
-                      last_matchday
-                  ),
-                  "nextMatchday": (
-                      next_matchday
-                  ),
-                  "lastMatches": (
-                      last_matches
-                  ),
-                  "liveMatches": (
-                      live_matches
-                  ),
-                  "nextMatches": (
-                      next_matches
-                  ),
+                  "lastMatchday": last_matchday,
+                  "nextMatchday": next_matchday,
+                  "lastMatches": last_matches,
+                  "liveMatches": live_matches,
+                  "nextMatches": next_matches,
                   "standings": standings,
                   "scorers": scorers,
               }
 
+              # Los eventos se descargan solo para
+              # partidos recientes o en directo.
               for match in (
-                  last_matches
-                  + live_matches
+                  last_matches + live_matches
               ):
-                  relevant_matches.append(
-                      match
-                  )
+                  match_id = str(match["id"])
 
-                  relevant_football_ids.add(
-                      str(match["id"])
-                  )
+                  if match_id not in relevant_football_ids:
+                      relevant_matches.append(match)
+                      relevant_football_ids.add(match_id)
 
               print(
                   f"{code}: "
-                  f"last day "
-                  f"{last_matchday} "
-                  f"({len(last_matches)}), "
-                  f"live "
-                  f"{len(live_matches)}, "
-                  f"next day "
-                  f"{next_matchday} "
-                  f"({len(next_matches)})"
+                  f"recent={len(last_matches)}, "
+                  f"live={len(live_matches)}, "
+                  f"next={len(next_matches)}, "
+                  f"season={len(all_matches_sorted)}"
               )
 
-          # Recuperar información ampliada de
-          # football-data.org en una única
-          # petición mediante ids.
+              print(
+                  f"{code}: "
+                  f"lastMatchday={last_matchday}, "
+                  f"nextMatchday={next_matchday}"
+              )
+
+              if last_matches:
+                  print(
+                      "Latest finished match:",
+                      last_matches[0].get("utcDate"),
+                  )
+
+              if next_matches:
+                  print(
+                      "Next scheduled match:",
+                      next_matches[0].get("utcDate"),
+                  )
+
+          # Descargar detalles de partidos recientes.
+
           match_ids = sorted(
               relevant_football_ids
           )
 
           if match_ids:
-              ids_parameter = ",".join(
-                  match_ids
-              )
+              # Dividir las peticiones para evitar
+              # URLs excesivamente largas.
+              for start in range(
+                  0, len(match_ids), 20
+              ):
+                  batch = match_ids[
+                      start:start + 20
+                  ]
 
-              try:
-                  detailed_matches = (
-                      football_get(
+                  ids_parameter = ",".join(batch)
+
+                  try:
+                      detailed_matches = football_get(
                           "/matches?ids="
                           + urllib.parse.quote(
                               ids_parameter
                           )
-                      )
-                      .get(
-                          "matches",
-                          [],
-                      )
-                  )
+                      ).get("matches", [])
 
-                  for match in (
-                      detailed_matches
-                  ):
-                      result[
-                          "matchDetails"
-                      ][str(match["id"])] = (
-                          match
+                      for match in detailed_matches:
+                          result["matchDetails"][
+                              str(match["id"])
+                          ] = match
+
+                      print(
+                          "Detailed matches:",
+                          len(detailed_matches),
                       )
 
-                  print(
-                      "football-data.org "
-                      "detailed matches:",
-                      len(
-                          detailed_matches
-                      ),
-                  )
-
-              except Exception as error:
-                  print(
-                      "Could not download "
-                      "football-data.org "
-                      f"details: {error}"
-                  )
+                  except Exception as error:
+                      print(
+                          "Could not download details:",
+                          error,
+                      )
 
           pitch_date_cache = {}
 
@@ -998,23 +618,17 @@ jobs:
           pitch_events_downloaded = 0
           pitch_events_reused = 0
 
-          for football_match in (
-              relevant_matches
-          ):
+          for football_match in relevant_matches:
               football_id = str(
                   football_match["id"]
               )
 
-              status = (
-                  football_match.get(
-                      "status"
-                  )
+              status = football_match.get(
+                  "status"
               )
 
               existing_event_data = (
-                  result[
-                      "pitchEvents"
-                  ].get(
+                  result["pitchEvents"].get(
                       football_id
                   )
               )
@@ -1022,24 +636,21 @@ jobs:
               if (
                   status == "FINISHED"
                   and existing_event_data
-                  and existing_event_data
-                  .get("complete")
+                  and existing_event_data.get(
+                      "complete"
+                  )
               ):
                   print(
                       f"Match {football_id}: "
-                      "using saved PitchAPI "
-                      "events"
+                      "using saved PitchAPI events"
                   )
 
                   pitch_events_reused += 1
                   continue
 
-              date_string = (
-                  football_match
-                  .get("utcDate", "")[
-                      :10
-                  ]
-              )
+              date_string = football_match.get(
+                  "utcDate", ""
+              )[:10]
 
               if not date_string:
                   continue
@@ -1052,12 +663,11 @@ jobs:
                       )
                   )
 
-                  (
-                      pitch_match,
-                      matching_score,
-                  ) = find_pitch_match(
-                      football_match,
-                      pitch_matches,
+                  pitch_match, matching_score = (
+                      find_pitch_match(
+                          football_match,
+                          pitch_matches,
+                      )
                   )
 
                   if not pitch_match:
@@ -1065,66 +675,47 @@ jobs:
 
                       print(
                           f"Match {football_id}: "
-                          "no PitchAPI match "
-                          "found. Best score: "
-                          f"{matching_score:.3f}"
+                          "no PitchAPI match found. "
+                          f"Best score: {matching_score:.3f}"
                       )
 
                       continue
 
                   pitch_matches_found += 1
 
-                  pitch_id = (
-                      pitch_match["id"]
-                  )
+                  pitch_id = pitch_match["id"]
 
                   print(
                       f"Match {football_id}: "
                       f"PitchAPI {pitch_id}, "
-                      "matching score "
-                      f"{matching_score:.3f}"
+                      f"score {matching_score:.3f}"
                   )
 
-                  events_response = (
-                      pitch_get(
-                          f"/matches/"
-                          f"{pitch_id}/events"
-                      )
+                  events_response = pitch_get(
+                      f"/matches/{pitch_id}/events"
                   )
 
                   events = (
-                      events_response
-                      .get("data", {})
-                      .get("events", [])
+                      events_response.get(
+                          "data", {}
+                      ).get("events", [])
                   )
 
-                  result[
-                      "pitchEvents"
-                  ][football_id] = {
-                      "footballMatchId": (
-                          football_id
-                      ),
-                      "pitchMatchId": (
-                          pitch_id
-                      ),
-                      "matchingScore": (
-                          round(
-                              matching_score,
-                              4,
-                          )
+                  result["pitchEvents"][
+                      football_id
+                  ] = {
+                      "footballMatchId": football_id,
+                      "pitchMatchId": pitch_id,
+                      "matchingScore": round(
+                          matching_score, 4
                       ),
                       "complete": (
-                          status
-                          == "FINISHED"
+                          status == "FINISHED"
                       ),
-                      "updatedAt": (
-                          datetime.now(
-                              timezone.utc
-                          ).isoformat()
-                      ),
-                      "pitchMatch": (
-                          pitch_match
-                      ),
+                      "updatedAt": datetime.now(
+                          timezone.utc
+                      ).isoformat(),
+                      "pitchMatch": pitch_match,
                       "events": events,
                   }
 
@@ -1138,47 +729,39 @@ jobs:
               except Exception as error:
                   print(
                       f"Match {football_id}: "
-                      "PitchAPI failed: "
-                      f"{error}"
+                      f"PitchAPI failed: {error}"
                   )
 
-          # Conservar únicamente los partidos
-          # actualmente presentes en la app.
+          # Conservar detalles y eventos de todos
+          # los partidos de la temporada disponibles
+          # en el JSON.
+
           visible_match_ids = {
               str(match["id"])
               for competition_data
-              in result[
-                  "competitions"
-              ].values()
+              in result["competitions"].values()
               for match
-              in competition_data
-              .get("matches", {})
-              .get("matches", [])
+              in competition_data.get(
+                  "matches", {}
+              ).get("matches", [])
           }
 
           result["matchDetails"] = {
               match_id: detail
               for match_id, detail
-              in result[
-                  "matchDetails"
-              ].items()
-              if match_id
-              in visible_match_ids
+              in result["matchDetails"].items()
+              if match_id in visible_match_ids
           }
 
           result["pitchEvents"] = {
               match_id: event_data
               for match_id, event_data
-              in result[
-                  "pitchEvents"
-              ].items()
-              if match_id
-              in visible_match_ids
+              in result["pitchEvents"].items()
+              if match_id in visible_match_ids
           }
 
           with OUTPUT.open(
-              "w",
-              encoding="utf-8",
+              "w", encoding="utf-8"
           ) as file:
               json.dump(
                   result,
@@ -1188,13 +771,9 @@ jobs:
               )
 
           print("")
-          print(
-              "========================"
-          )
+          print("========================")
           print("UPDATE SUMMARY")
-          print(
-              "========================"
-          )
+          print("========================")
 
           print(
               "Pitch matches found:",
@@ -1218,12 +797,14 @@ jobs:
 
           print(
               "Saved Pitch event sets:",
-              len(
-                  result[
-                      "pitchEvents"
-                  ]
-              ),
+              len(result["pitchEvents"]),
           )
+
+          print(
+              "JSON updated at:",
+              result["updatedAt"],
+          )
+
           PYTHON
 
       - name: Verify JSON
@@ -1241,49 +822,39 @@ jobs:
           ) as file:
               data = json.load(file)
 
-          print(
-              "Updated at:",
-              data.get("updatedAt")
-          )
+          print("Updated at:", data.get("updatedAt"))
 
-          print(
-              "Competitions:",
-              list(
-                  data
-                  .get(
-                      "competitions",
-                      {}
+          for code, competition in data.get(
+              "competitions", {}
+          ).items():
+              recent = competition.get(
+                  "lastMatches", []
+              )
+
+              upcoming = competition.get(
+                  "nextMatches", []
+              )
+
+              all_matches = competition.get(
+                  "matches", {}
+              ).get("matches", [])
+
+              print(
+                  code,
+                  "recent:", len(recent),
+                  "upcoming:", len(upcoming),
+                  "season:", len(all_matches),
+              )
+
+              if recent:
+                  print(
+                      "Latest result:",
+                      recent[0].get("utcDate"),
                   )
-                  .keys()
-              )
-          )
-
-          pitch_events = (
-              data.get(
-                  "pitchEvents",
-                  {}
-              )
-          )
 
           print(
               "Pitch event sets:",
-              len(pitch_events)
-          )
-
-          event_count = sum(
-              len(
-                  item.get(
-                      "events",
-                      []
-                  )
-              )
-              for item
-              in pitch_events.values()
-          )
-
-          print(
-              "Total Pitch events:",
-              event_count
+              len(data.get("pitchEvents", {})),
           )
           PYTHON
 
@@ -1301,12 +872,10 @@ jobs:
             exit 0
           fi
 
-          git commit -m "Update football data and match events"
+          git commit -m "Update recent football results and match events"
 
           echo "Synchronizing with latest main..."
-
           git pull --rebase origin main
 
           echo "Pushing football data..."
-
           git push origin main

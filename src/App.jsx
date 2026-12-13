@@ -101,12 +101,55 @@ function MatchGroup({ title, subtitle, matches = [], onOpen, live = false }) {
   return <section className="mb-8"><div className="mb-3"><div className="flex items-center gap-2">{live && <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />}<h3 className="text-lg font-black">{title}</h3></div>{subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}</div>
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{matches.map(m => <MatchCard key={m.id} match={m} onOpen={onOpen} />)}</div></section>;
 }
-function MatchesView(props) {
-  const { lastMatches=[], liveMatches=[], nextMatches=[], lastMatchday, nextMatchday, onOpen } = props;
-  return <div><MatchGroup title="En directo" subtitle="Partidos que se están disputando ahora" matches={liveMatches} onOpen={onOpen} live />
-    <MatchGroup title="Última jornada" subtitle={lastMatchday ? `Jornada ${lastMatchday}` : ""} matches={lastMatches} onOpen={onOpen} />
-    <MatchGroup title="Próxima jornada" subtitle={nextMatchday ? `Jornada ${nextMatchday}` : ""} matches={nextMatches} onOpen={onOpen} />
-    {!lastMatches.length && !liveMatches.length && !nextMatches.length && <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500">No hay partidos disponibles.</div>}
+function MatchesView({ allMatches = [], lastMatches = [], liveMatches = [], nextMatches = [], onOpen }) {
+  const [selectedMatchday, setSelectedMatchday] = useState("recent");
+
+  // La fecha del encuentro, no el número de jornada, determina los resultados recientes.
+  const recent = useMemo(() => {
+    const source = allMatches.length ? allMatches : lastMatches;
+    return source.filter(m => m.status === "FINISHED" && m.utcDate)
+      .sort((a, b) => Date.parse(b.utcDate) - Date.parse(a.utcDate))
+      .slice(0, 20);
+  }, [allMatches, lastMatches]);
+
+  const live = useMemo(() => {
+    const source = allMatches.length ? allMatches : liveMatches;
+    return source.filter(isLive)
+      .sort((a, b) => Date.parse(a.utcDate) - Date.parse(b.utcDate));
+  }, [allMatches, liveMatches]);
+
+  const upcoming = useMemo(() => {
+    const source = allMatches.length ? allMatches : nextMatches;
+    const now = Date.now();
+    return source.filter(m => isUpcoming(m) && Date.parse(m.utcDate) >= now)
+      .sort((a, b) => Date.parse(a.utcDate) - Date.parse(b.utcDate))
+      .slice(0, 20);
+  }, [allMatches, nextMatches]);
+
+  const matchdays = useMemo(() => [...new Set(
+    allMatches.map(m => Number(m.matchday)).filter(n => Number.isInteger(n) && n > 0)
+  )].sort((a, b) => a - b), [allMatches]);
+
+  const displayed = selectedMatchday === "recent"
+    ? recent
+    : allMatches.filter(m => Number(m.matchday) === Number(selectedMatchday))
+        .sort((a, b) => Date.parse(a.utcDate) - Date.parse(b.utcDate));
+
+  return <div>
+    <MatchGroup title="En directo" subtitle="Partidos que se están disputando ahora" matches={live} onOpen={onOpen} live />
+    <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <label htmlFor="matchday-select" className="mb-2 block text-sm font-black text-slate-800">Ver resultados o seleccionar jornada</label>
+      <select id="matchday-select" value={selectedMatchday} onChange={e => setSelectedMatchday(e.target.value)}
+        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200">
+        <option value="recent">Resultados recientes (últimos 20)</option>
+        {matchdays.map(day => <option key={day} value={String(day)}>Jornada {day}</option>)}
+      </select>
+    </section>
+    <MatchGroup title={selectedMatchday === "recent" ? "Resultados recientes" : `Jornada ${selectedMatchday}`}
+      subtitle={selectedMatchday === "recent" ? "Últimos 20 partidos finalizados, aunque sean de jornadas diferentes" : "Todos los partidos de la jornada seleccionada"}
+      matches={displayed} onOpen={onOpen} />
+    {!displayed.length && <p className="mb-8 rounded-2xl bg-white p-5 text-sm text-slate-500">No hay partidos disponibles para esta selección.</p>}
+    <MatchGroup title="Próximos partidos" subtitle="Los próximos 20 encuentros por fecha" matches={upcoming} onOpen={onOpen} />
   </div>;
 }
 
@@ -403,6 +446,6 @@ export default function App(){
   function changeLeague(code){setLeagueCode(code);setSelectedMatch(null);scrollTop()} function changeTab(key){setTab(key);setSelectedMatch(null);scrollTop()}
   return <div className="min-h-screen bg-slate-50 text-slate-950"><header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur" style={{paddingTop:"env(safe-area-inset-top)"}}><div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3"><button onClick={()=>changeTab("matches")} className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-700 text-xl">⚽</div><div className="text-left"><div className="text-lg font-black">Fútbol</div><div className="text-[10px] text-slate-500">Resultados, estadísticas y juegos</div></div></button><button onClick={loadData} className="rounded-xl border border-slate-200 p-2 text-slate-600"><RefreshCw size={17} className={loading?"animate-spin":""}/></button></div></header>
   <main className="mx-auto max-w-7xl px-4 py-5 pb-28">{selectedMatch?<MatchDetail match={selectedMatch} detail={detail} pitchData={pitch} onBack={()=>{setSelectedMatch(null);scrollTop()}}/>:<>{tab!=="penalties"&&<><section className="mb-5 rounded-3xl bg-gradient-to-br from-emerald-700 to-green-950 p-5 text-white shadow-lg"><div className="text-xs font-black uppercase tracking-widest text-emerald-200">Europa</div><h1 className="mt-1 text-3xl font-black">El fútbol, al día.</h1><p className="mt-2 text-sm text-emerald-100">España, Inglaterra, Italia y Francia.</p></section><div className="mb-5 flex gap-2 overflow-x-auto pb-1">{LEAGUES.map(item=><button key={item.code} onClick={()=>changeLeague(item.code)} className={`w-[92px] flex-shrink-0 rounded-2xl px-3 py-3 text-left ${leagueCode===item.code?"bg-emerald-700 text-white":"bg-white text-slate-700"}`}><div className="text-lg">{item.flag}</div><div className="text-xs font-black">{item.name}</div><div className={`text-[9px] ${leagueCode===item.code?"text-emerald-100":"text-slate-400"}`}>{item.country}</div></button>)}</div><div className="mb-5 flex items-end justify-between"><div><p className="text-xs font-black uppercase text-emerald-700">{league?.country}</p><h2 className="text-2xl font-black">{league?.name}</h2></div>{data.updatedAt&&<div className="text-right text-[9px] text-slate-400">Actualizado<br/>{new Date(data.updatedAt).toLocaleString("es-ES")}</div>}</div></>}
-  {tab==="penalties"?<PenaltyGame/>:loading?<div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500">Cargando datos...</div>:error?<div className="rounded-3xl bg-red-50 p-5 text-sm text-red-700">{error}</div>:tab==="matches"?<MatchesView lastMatches={lastMatches} liveMatches={liveMatches} nextMatches={nextMatches} lastMatchday={ld.lastMatchday} nextMatchday={ld.nextMatchday} onOpen={setSelectedMatch}/>:tab==="standings"?<StandingsView standings={standings}/>:<StatisticsView scorers={scorers}/>}</>}</main>
+  {tab==="penalties"?<PenaltyGame/>:loading?<div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500">Cargando datos...</div>:error?<div className="rounded-3xl bg-red-50 p-5 text-sm text-red-700">{error}</div>:tab==="matches"?<MatchesView key={leagueCode} allMatches={matches} lastMatches={lastMatches} liveMatches={liveMatches} nextMatches={nextMatches} onOpen={setSelectedMatch}/>:tab==="standings"?<StandingsView standings={standings}/>:<StatisticsView scorers={scorers}/>}</>}</main>
   {!selectedMatch&&<nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white/95 px-1 pt-2 backdrop-blur" style={{paddingBottom:"calc(0.5rem + env(safe-area-inset-bottom))"}}>{TABS.map(({key,label,icon:Icon})=><button key={key} onClick={()=>changeTab(key)} className={`flex flex-col items-center gap-1 rounded-xl py-2 text-[9px] font-bold ${tab===key?"bg-slate-950 text-white":"text-slate-500"}`}><Icon size={18}/>{label}</button>)}</nav>}</div>;
 }
